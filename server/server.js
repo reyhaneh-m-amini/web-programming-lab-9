@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import { getAllBooks, getBookById } from "./booksStore.js";
+import {getAllBooks,getBookById,getStats} from "./booksStore.js";
 
 const app = express();
 
@@ -36,6 +36,11 @@ app.get("/api/books/:id", async (req, res) => {
     }
 
     res.json(book);
+});
+
+app.get("/api/stats", async (req, res) => {
+    const stats = await getStats();
+    res.json(stats);
 });
 
 app.listen(PORT, () => {
