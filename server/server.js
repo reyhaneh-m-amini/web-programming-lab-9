@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
-import {getAllBooks,getBookById,getStats} from "./booksStore.js";
+import {getAllBooks, getBookById, getStats, addBook} from "./booksStore.js";
+import { validateBook } from "./validate.js";
 
 const app = express();
 
@@ -41,6 +42,45 @@ app.get("/api/books/:id", async (req, res) => {
 app.get("/api/stats", async (req, res) => {
     const stats = await getStats();
     res.json(stats);
+});
+
+// Add a new book
+app.post("/api/books", async (req, res) => {
+    const data = {
+        title: req.body.title,
+        author: req.body.author,
+        year: req.body.year,
+        genre: req.body.genre,
+        read: req.body.read ?? false,
+        rating: req.body.rating ?? null
+    };
+
+    const result = validateBook(data);
+
+    if (!result.valid) {
+        return res.status(400).json({
+            error: result.errors.join(" ")
+        });
+    }
+
+    const books = await getAllBooks();
+
+    const duplicate = books.some((book) =>
+        book.title.toLowerCase() === result.data.title.toLowerCase() &&
+        book.author.toLowerCase() === result.data.author.toLowerCase()
+    );
+
+    if (duplicate) {
+        return res.status(409).json({
+            error: "A book with this title and author already exists."
+        });
+    }
+
+    const newBook = await addBook(result.data);
+
+    res.status(201)
+        .location(`/api/books/${newBook.id}`)
+        .json(newBook);
 });
 
 app.listen(PORT, () => {
