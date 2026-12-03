@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
-import Book from "./models/Book.js";
+import Book, { GENRES } from "./models/Book.js";
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -100,6 +100,61 @@ app.delete("/api/authors/:id", route(async (req, res) => {
   }
   await author.deleteOne();
   res.status(204).send();
+}));
+
+// ---------- books ----------
+
+const BOOK_FIELDS = ["title", "author", "year", "genre", "read", "rating", "tags"];
+const SORT_FIELDS = ["title", "year", "rating", "createdAt"];
+
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Validates the query string of GET /api/books. Returns { error } or { filter, sort, ... }.
+function parseBookQuery(query) {
+  // A repeated parameter (?genre=a&genre=b) arrives as an array
+  if (Object.values(query).some((value) => typeof value !== "string")) {
+    return { error: "Query parameters must be single values." };
+  }
+  const { genre, read, author, tag, q, sort = "createdAt", order = "asc", limit = "10", page = "1" } = query;
+
+  if (genre !== undefined && !GENRES.includes(genre)) return { error: "Invalid genre." };
+  if (read !== undefined && read !== "true" && read !== "false") return { error: "read must be true or false." };
+  if (author !== undefined && !isValidId(author)) return { error: "author must be a valid author id." };
+  if (!SORT_FIELDS.includes(sort)) return { error: `sort must be one of: ${SORT_FIELDS.join(", ")}.` };
+  if (order !== "asc" && order !== "desc") return { error: "order must be asc or desc." };
+  if (!/^\d+$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) {
+    return { error: "limit must be an integer from 1 to 50." };
+  }
+  if (!/^\d+$/.test(page) || Number(page) < 1) return { error: "page must be an integer of 1 or more." };
+
+  const filter = {};
+  if (genre) filter.genre = genre;
+  if (read) filter.read = read === "true";
+  if (author) filter.author = author;
+  if (tag) filter.tags = tag.toLowerCase();
+  if (q) filter.title = { $regex: escapeRegex(q), $options: "i" };
+
+  return { filter, sort, order, limit: Number(limit), page: Number(page) };
+}
+
+app.get("/api/books", route(async (req, res) => {
+  const parsed = parseBookQuery(req.query);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const { filter, sort, order, limit, page } = parsed;
+
+  const query = Book.find(filter)
+    // _id as a tie-breaker keeps the pages stable
+    .sort({ [sort]: order === "asc" ? 1 : -1, _id: 1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .populate("author");
+  // Titles sort case-insensitively
+  if (sort === "title") query.collation({ locale: "en", strength: 2 });
+
+  // The page and the total (same filter, before paging) are independent: run them together
+  const [books, total] = await Promise.all([query, Book.countDocuments(filter)]);
+
+  res.set("X-Total-Count", String(total)).json(books);
 }));
 
 // ---------- fallbacks ----------
