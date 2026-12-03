@@ -157,6 +157,33 @@ app.get("/api/books", route(async (req, res) => {
   res.set("X-Total-Count", String(total)).json(books);
 }));
 
+app.get("/api/books/:id", route(async (req, res) => {
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+  const book = await Book.findById(req.params.id).populate("author");
+  if (!book) return res.status(404).json({ error: "Book not found." });
+  res.json(book);
+}));
+
+// Returns an error message when `author` is not the id of an existing author.
+async function checkAuthor(author) {
+  if (author === undefined || author === null) return null; // "required" is the schema's job
+  if (typeof author !== "string" || !isValidId(author)) {
+    return "author must be the id of an existing author.";
+  }
+  if (!(await Author.exists({ _id: author }))) return "author does not exist.";
+  return null;
+}
+
+app.post("/api/books", route(async (req, res) => {
+  const authorError = await checkAuthor(req.body?.author);
+  if (authorError) return res.status(400).json({ error: authorError });
+
+  const book = new Book(pick(req.body, BOOK_FIELDS));
+  await book.save();
+  await book.populate("author");
+  res.status(201).location(`/api/books/${book.id}`).json(book);
+}));
+
 // ---------- fallbacks ----------
 
 app.use("/api", (req, res) => {
