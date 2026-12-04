@@ -184,6 +184,53 @@ app.post("/api/books", route(async (req, res) => {
   res.status(201).location(`/api/books/${book.id}`).json(book);
 }));
 
+// PUT replaces the book: the body must be complete, omitted optional fields go back to defaults
+app.put("/api/books/:id", route(async (req, res) => {
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+  const book = await Book.findById(req.params.id);
+  if (!book) return res.status(404).json({ error: "Book not found." });
+
+  const authorError = await checkAuthor(req.body?.author);
+  if (authorError) return res.status(400).json({ error: authorError });
+
+  const body = req.body ?? {};
+  book.set({
+    title: body.title,
+    author: body.author,
+    year: body.year,
+    genre: body.genre ?? "other",
+    read: body.read ?? false,
+    rating: body.rating ?? null,
+    tags: body.tags ?? [],
+  });
+  await book.save();
+  await book.populate("author");
+  res.json(book);
+}));
+
+// PATCH changes only the fields that were sent. find -> change -> save() so that
+// Mongoose validates the book as a whole.
+app.patch("/api/books/:id", route(async (req, res) => {
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+  const book = await Book.findById(req.params.id);
+  if (!book) return res.status(404).json({ error: "Book not found." });
+
+  const authorError = await checkAuthor(req.body?.author);
+  if (authorError) return res.status(400).json({ error: authorError });
+
+  book.set(pick(req.body, BOOK_FIELDS));
+  await book.save();
+  await book.populate("author");
+  res.json(book);
+}));
+
+app.delete("/api/books/:id", route(async (req, res) => {
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+  const book = await Book.findByIdAndDelete(req.params.id);
+  if (!book) return res.status(404).json({ error: "Book not found." });
+  res.status(204).send();
+}));
+
 // ---------- fallbacks ----------
 
 app.use("/api", (req, res) => {
