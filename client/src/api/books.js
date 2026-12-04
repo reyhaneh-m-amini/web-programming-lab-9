@@ -1,30 +1,10 @@
-const API_URL = import.meta.env.VITE_API_URL;
+import { request, requestWithHeaders } from "./request.js";
 
-async function request(url, options = {}) {
-  const response = await fetch(`${API_URL}${url}`, {
-    ...options,
-    headers: {
-      ...(options.body && { "Content-Type": "application/json" }),
-      ...options.headers
-    }
-  });
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || "Something went wrong.");
-  }
-
-  return data;
-}
-
-export function getBooks(params = {}, signal) {
+// Resolves to { books, total }; total comes from the X-Total-Count header
+export async function getBooks(params = {}, signal) {
   const query = new URLSearchParams(params);
-  return request(`/api/books?${query.toString()}`, { signal });
+  const { data, headers } = await requestWithHeaders(`/api/books?${query.toString()}`, { signal });
+  return { books: data, total: Number(headers.get("X-Total-Count")) };
 }
 
 export function getBook(id) {
