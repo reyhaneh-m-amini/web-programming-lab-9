@@ -4,6 +4,7 @@ import { getAuthors } from './api/authors'
 import StatsPanel from './components/StatsPanel'
 import BookForm from './components/BookForm'
 import { emptyForm, bookToForm, formToBook } from './bookFormHelpers'
+import AuthorPanel from './components/AuthorPanel'
 import BookItem from './components/BookItem'
 import ErrorMessage from './components/ErrorMessage'
 import './App.css'
@@ -166,6 +167,8 @@ function App() {
       </header>
 
       <StatsPanel stats={stats} error={statsError} />
+
+      <AuthorPanel authors={authors} onChanged={refresh} />
 
       <section className="add-book-section">
         <h2>{editingId === null ? 'Add a New Book' : 'Edit Book'}</h2>
