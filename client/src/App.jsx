@@ -1,46 +1,58 @@
-
 import { useEffect, useState } from 'react'
-import {
-  getBooks,
-  getStats,
-  addBook,
-  replaceBook,
-  updateBook,
-  deleteBook
-} from './api/books'
+import { getBooks, getStats, addBook, replaceBook, updateBook, deleteBook } from './api/books'
+import { getAuthors } from './api/authors'
+import StatsPanel from './components/StatsPanel'
+import BookForm from './components/BookForm'
+import { emptyForm, bookToForm, formToBook } from './bookFormHelpers'
+import BookItem from './components/BookItem'
+import ErrorMessage from './components/ErrorMessage'
 import './App.css'
 
 function App() {
   const [books, setBooks] = useState([])
+  const [total, setTotal] = useState(0)
+  const [authors, setAuthors] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(null)
 
   const [search, setSearch] = useState('')
   const [genre, setGenre] = useState('')
   const [read, setRead] = useState('')
-  const [sort, setSort] = useState('id')
+  const [sort, setSort] = useState('createdAt')
   const [order, setOrder] = useState('asc')
 
   const [stats, setStats] = useState(null)
   const [statsError, setStatsError] = useState('')
 
-  const [title, setTitle] = useState('')
-  const [author, setAuthor] = useState('')
-  const [year, setYear] = useState('')
-  const [bookGenre, setBookGenre] = useState('fiction')
-  const [bookRead, setBookRead] = useState(false)
-  const [rating, setRating] = useState('')
-
+  const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
-  const [formError, setFormError] = useState('')
+  const [formError, setFormError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
+
+  function refresh() {
+    setRefreshKey((previous) => previous + 1)
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadAuthors() {
+      try {
+        setAuthors(await getAuthors(controller.signal))
+      } catch (err) {
+        if (err.name !== 'AbortError') setError(err)
+      }
+    }
+
+    loadAuthors()
+    return () => controller.abort()
+  }, [refreshKey])
 
   useEffect(() => {
     async function loadStats() {
       try {
-        const data = await getStats()
-        setStats(data)
+        setStats(await getStats())
         setStatsError('')
       } catch (err) {
         setStatsError(err.message)
@@ -55,69 +67,43 @@ function App() {
 
     async function loadBooks() {
       setLoading(true)
-      setError('')
+      setError(null)
 
       try {
-        const params = {
-          q: search,
-          genre,
-          read,
-          sort,
-          order
-        }
+        const params = { q: search, genre, read, sort, order }
 
         Object.keys(params).forEach((key) => {
-          if (params[key] === '') {
-            delete params[key]
-          }
+          if (params[key] === '') delete params[key]
         })
 
         const data = await getBooks(params, controller.signal)
-        setBooks(data)
+        setBooks(data.books)
+        setTotal(data.total)
       } catch (err) {
-        if (err.name !== 'AbortError') {
-          setError(err.message)
-        }
+        if (err.name !== 'AbortError') setError(err)
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
 
     loadBooks()
-
-    return () => {
-      controller.abort()
-    }
+    return () => controller.abort()
   }, [search, genre, read, sort, order, refreshKey])
 
   function clearForm() {
-    setTitle('')
-    setAuthor('')
-    setYear('')
-    setBookGenre('fiction')
-    setBookRead(false)
-    setRating('')
+    setForm(emptyForm)
     setEditingId(null)
-    setFormError('')
+    setFormError(null)
   }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    setFormError('')
+    setFormError(null)
     setSubmitting(true)
 
-    const bookData = {
-      title,
-      author,
-      year: Number(year),
-      genre: bookGenre,
-      read: bookRead,
-      rating: bookRead && rating !== '' ? Number(rating) : null
-    }
-
     try {
+      const bookData = formToBook(form)
+
       if (editingId === null) {
         await addBook(bookData)
       } else {
@@ -125,9 +111,9 @@ function App() {
       }
 
       clearForm()
-      setRefreshKey((previous) => previous + 1)
+      refresh()
     } catch (err) {
-      setFormError(err.message)
+      setFormError(err)
     } finally {
       setSubmitting(false)
     }
@@ -135,13 +121,8 @@ function App() {
 
   function handleEdit(book) {
     setEditingId(book.id)
-    setTitle(book.title)
-    setAuthor(book.author)
-    setYear(String(book.year))
-    setBookGenre(book.genre)
-    setBookRead(book.read)
-    setRating(book.rating === null ? '' : String(book.rating))
-    setFormError('')
+    setForm(bookToForm(book))
+    setFormError(null)
   }
 
   async function handleToggleRead(book) {
@@ -150,42 +131,30 @@ function App() {
         read: !book.read,
         rating: book.read ? null : book.rating
       })
-
-      setRefreshKey((previous) => previous + 1)
+      refresh()
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }
 
   async function handleRatingChange(book, newRating) {
     try {
-      await updateBook(book.id, {
-        rating: newRating === '' ? null : Number(newRating)
-      })
-
-      setRefreshKey((previous) => previous + 1)
+      await updateBook(book.id, { rating: newRating === '' ? null : Number(newRating) })
+      refresh()
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }
 
   async function handleDelete(id) {
-    const confirmed = window.confirm('Are you sure you want to delete this book?')
-
-    if (!confirmed) {
-      return
-    }
+    if (!window.confirm('Are you sure you want to delete this book?')) return
 
     try {
       await deleteBook(id)
-
-      if (editingId === id) {
-        clearForm()
-      }
-
-      setRefreshKey((previous) => previous + 1)
+      if (editingId === id) clearForm()
+      refresh()
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }
 
@@ -196,151 +165,30 @@ function App() {
         <p>Keep track of the books you read and want to read.</p>
       </header>
 
-      <section className="stats-section">
-        <h2>Library Overview</h2>
-
-        {statsError && <p>{statsError}</p>}
-        {!stats && !statsError && <p>Loading statistics...</p>}
-
-        {stats && (
-          <>
-            <div className="stats-list">
-              <div className="stat-item">
-                <span>Total Books</span>
-                <strong>{stats.total}</strong>
-              </div>
-
-              <div className="stat-item">
-                <span>Read</span>
-                <strong>{stats.read}</strong>
-              </div>
-
-              <div className="stat-item">
-                <span>Unread</span>
-                <strong>{stats.unread}</strong>
-              </div>
-
-              <div className="stat-item">
-                <span>Average Rating</span>
-                <strong>
-                  {stats.averageRating === null ? 'N/A' : stats.averageRating}
-                </strong>
-              </div>
-            </div>
-
-            <div className="genre-stats">
-              <h3>Books by Genre</h3>
-
-              {Object.entries(stats.byGenre).map(([genre, count]) => (
-                <p key={genre}>
-                  {genre}: <strong>{count}</strong>
-                </p>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+      <StatsPanel stats={stats} error={statsError} />
 
       <section className="add-book-section">
         <h2>{editingId === null ? 'Add a New Book' : 'Edit Book'}</h2>
 
-        <form className="book-form" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            placeholder="Book title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            minLength="1"
-            maxLength="100"
-          />
-
-          <input
-            type="text"
-            placeholder="Author"
-            value={author}
-            onChange={(e) => setAuthor(e.target.value)}
-            required
-            minLength="1"
-            maxLength="100"
-          />
-
-          <input
-            type="number"
-            placeholder="Publication year"
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-            required
-            min="1000"
-            max={new Date().getFullYear()}
-          />
-
-          <select
-            value={bookGenre}
-            onChange={(e) => setBookGenre(e.target.value)}
-          >
-            <option value="fiction">Fiction</option>
-            <option value="non-fiction">Non-fiction</option>
-            <option value="science">Science</option>
-            <option value="history">History</option>
-            <option value="fantasy">Fantasy</option>
-            <option value="other">Other</option>
-          </select>
-
-          <label className="read-checkbox">
-            <input
-              type="checkbox"
-              checked={bookRead}
-              onChange={(e) => {
-                setBookRead(e.target.checked)
-
-                if (!e.target.checked) {
-                  setRating('')
-                }
-              }}
-            />
-            I have read this book
-          </label>
-
-          {bookRead && (
-            <select
-              value={rating}
-              onChange={(e) => setRating(e.target.value)}
-            >
-              <option value="">No rating</option>
-              <option value="1">1 Star</option>
-              <option value="2">2 Stars</option>
-              <option value="3">3 Stars</option>
-              <option value="4">4 Stars</option>
-              <option value="5">5 Stars</option>
-            </select>
-          )}
-
-          {formError && <p className="form-error">{formError}</p>}
-
-          <button type="submit" disabled={submitting}>
-            {submitting
-              ? 'Saving...'
-              : editingId === null
-                ? 'Add Book'
-                : 'Save Changes'}
-          </button>
-
-          {editingId !== null && (
-            <button type="button" onClick={clearForm}>
-              Cancel
-            </button>
-          )}
-        </form>
+        <BookForm
+          form={form}
+          onChange={setForm}
+          authors={authors}
+          editing={editingId !== null}
+          submitting={submitting}
+          error={formError}
+          onSubmit={handleSubmit}
+          onCancel={clearForm}
+        />
       </section>
 
       <section className="books-section">
-        <h2>My Books</h2>
+        <h2>My Books ({total})</h2>
 
         <div className="filters">
           <input
             type="text"
-            placeholder="Search by title or author"
+            placeholder="Search by title"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -362,9 +210,8 @@ function App() {
           </select>
 
           <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="id">Default</option>
+            <option value="createdAt">Default</option>
             <option value="title">Title</option>
-            <option value="author">Author</option>
             <option value="year">Year</option>
             <option value="rating">Rating</option>
           </select>
@@ -376,53 +223,21 @@ function App() {
         </div>
 
         {loading && <p>Loading books...</p>}
-        {error && <p className="form-error">{error}</p>}
+        <ErrorMessage error={error} />
 
-        {!loading && !error && books.length === 0 && (
-          <p>No books found.</p>
-        )}
+        {!loading && !error && books.length === 0 && <p>No books found.</p>}
 
         {!loading && !error && (
           <div className="books-list">
             {books.map((book) => (
-              <div className="book-item" key={book.id}>
-                <div className="book-info">
-                  <h3>{book.title}</h3>
-                  <p>{book.author}</p>
-                  <p>{book.year}</p>
-                  <span className="book-genre">{book.genre}</span>
-
-                  <p>{book.read ? 'Read' : 'Unread'}</p>
-
-                  {book.read && (
-                    <select
-                      value={book.rating === null ? '' : book.rating}
-                      onChange={(e) => handleRatingChange(book, e.target.value)}
-                    >
-                      <option value="">No rating</option>
-                      <option value="1">1 Star</option>
-                      <option value="2">2 Stars</option>
-                      <option value="3">3 Stars</option>
-                      <option value="4">4 Stars</option>
-                      <option value="5">5 Stars</option>
-                    </select>
-                  )}
-                </div>
-
-                <div className="book-actions">
-                  <button onClick={() => handleToggleRead(book)}>
-                    Mark as {book.read ? 'Unread' : 'Read'}
-                  </button>
-
-                  <button onClick={() => handleEdit(book)}>
-                    Edit
-                  </button>
-
-                  <button onClick={() => handleDelete(book.id)}>
-                    Delete
-                  </button>
-                </div>
-              </div>
+              <BookItem
+                key={book.id}
+                book={book}
+                onToggleRead={handleToggleRead}
+                onRatingChange={handleRatingChange}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
+              />
             ))}
           </div>
         )}
