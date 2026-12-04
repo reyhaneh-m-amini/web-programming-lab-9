@@ -231,6 +231,37 @@ app.delete("/api/books/:id", route(async (req, res) => {
   res.status(204).send();
 }));
 
+// Statistics are computed by the database on every request, nothing is stored.
+app.get("/api/stats", route(async (req, res) => {
+  const [result] = await Book.aggregate([
+    {
+      $facet: {
+        totals: [
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              read: { $sum: { $cond: ["$read", 1, 0] } },
+              averageRating: { $avg: "$rating" }, // $avg ignores null: null if nothing is rated
+            },
+          },
+        ],
+        genres: [{ $group: { _id: "$genre", count: { $sum: 1 } } }],
+      },
+    },
+  ]);
+
+  const totals = result.totals[0] ?? { total: 0, read: 0, averageRating: null };
+  res.json({
+    total: totals.total,
+    read: totals.read,
+    unread: totals.total - totals.read,
+    averageRating:
+      totals.averageRating === null ? null : Math.round(totals.averageRating * 10) / 10,
+    byGenre: Object.fromEntries(result.genres.map((g) => [g._id, g.count])),
+  });
+}));
+
 // ---------- fallbacks ----------
 
 app.use("/api", (req, res) => {
