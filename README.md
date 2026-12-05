@@ -397,7 +397,7 @@ The data lives in MongoDB, not in Node, so restarting the server changes nothing
 
 ## 6. Self-Study Notes
 
-- **Case-insensitive uniqueness.** I used a **unique compound index with a collation**: `bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: "en", strength: 2 } })`. Strength 2 ignores case (and not accents), so `Dune` and `dune` collide. I tested it through the API (request 12 above is a `409` for a different case).
+- **Case-insensitive uniqueness.** I used a **unique compound index with a collation**: `bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: "en", strength: 2 } })`. Strength 2 ignores case (and not accents), so `Dune` and `dune` collide. I tested it through the API (request 11 above is a `409` for a title written in a different case).
 - **Statistics with an aggregation.** `GET /api/stats` uses one `$facet` with two `$group` stages (totals and `$avg` of the rating, and a count per genre). `$avg` ignores `null`, so it is `null` when nothing is rated, and the database does the counting instead of Node loading every book.
 - **`isValidObjectId` vs `isObjectIdOrHexString`.** In Mongoose 9.13 (tested): both accept a 24-character hex string and an `ObjectId`; they differ for a **12-byte Buffer**, which `isValidObjectId` accepts and `isObjectIdOrHexString` rejects. I use the stricter `isObjectIdOrHexString`.
 - **Query logging.** `mongoose.set("debug", fn)` prints every query. It showed that `populate` runs one extra `authors.find` with `$in` for the whole page.
