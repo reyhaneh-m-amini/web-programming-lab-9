@@ -1,7 +1,8 @@
+
 import express from "express";
 import cors from "cors";
-import {getAllBooks, getBookById, getStats, addBook, replaceBook, updateBook, deleteBook} from "./booksStore.js";
-import { validateBook } from "./validate.js";
+import {getAllBooks, getBookById, getStats, addBook, replaceBook, updateBook, deleteBook } from "./booksStore.js";
+import { validateBook, genres } from "./validate.js";
 
 const app = express();
 
@@ -15,9 +16,81 @@ app.use(cors({
 app.use(express.json());
 
 app.get("/api/books", async (req, res) => {
-    const books = await getAllBooks();
-    res.json(books);
-}); 
+    const {
+        genre,
+        read,
+        q,
+        sort = "id",
+        order = "asc",
+        limit = "50",
+        page = "1"
+    } = req.query;
+
+    const validSortFields = ["id", "title", "author", "year", "rating"];
+
+    if (
+        Object.values(req.query).some((value) => Array.isArray(value)) ||
+        (genre && !genres.includes(genre)) ||
+        (read !== undefined && read !== "true" && read !== "false") ||
+        !validSortFields.includes(sort) ||
+        (order !== "asc" && order !== "desc") ||
+        !/^\d+$/.test(limit) ||
+        !/^\d+$/.test(page) ||
+        Number(limit) < 1 ||
+        Number(limit) > 50 ||
+        Number(page) < 1
+    ) {
+        return res.status(400).json({
+            error: "Invalid query parameters."
+        });
+    }
+
+    let books = await getAllBooks();
+
+    if (genre) {
+        books = books.filter((book) => book.genre === genre);
+    }
+
+    if (read !== undefined) {
+        books = books.filter((book) => book.read === (read === "true"));
+    }
+
+    if (q) {
+        const search = q.toLowerCase();
+
+        books = books.filter((book) =>
+            book.title.toLowerCase().includes(search) ||
+            book.author.toLowerCase().includes(search)
+        );
+    }
+
+    books.sort((a, b) => {
+        if (sort === "rating" && a.rating === null) {
+            return b.rating === null ? 0 : 1;
+        }
+
+        if (sort === "rating" && b.rating === null) {
+            return -1;
+        }
+
+        let result;
+
+        if (sort === "title" || sort === "author") {
+            result = a[sort].localeCompare(b[sort]);
+        } else {
+            result = a[sort] - b[sort];
+        }
+
+        return order === "desc" ? -result : result;
+    });
+
+    const startIndex = (Number(page) - 1) * Number(limit);
+    const endIndex = startIndex + Number(limit);
+
+    const paginatedBooks = books.slice(startIndex, endIndex);
+
+    res.json(paginatedBooks);
+});
 
 app.get("/api/books/:id", async (req, res) => {
     const id = Number(req.params.id);
