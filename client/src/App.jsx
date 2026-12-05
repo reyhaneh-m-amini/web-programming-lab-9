@@ -5,9 +5,12 @@ import StatsPanel from './components/StatsPanel'
 import BookForm from './components/BookForm'
 import { emptyForm, bookToForm, formToBook } from './bookFormHelpers'
 import AuthorPanel from './components/AuthorPanel'
+import Pagination from './components/Pagination'
 import BookItem from './components/BookItem'
 import ErrorMessage from './components/ErrorMessage'
 import './App.css'
+
+const PAGE_SIZE = 5
 
 function App() {
   const [books, setBooks] = useState([])
@@ -19,8 +22,10 @@ function App() {
   const [search, setSearch] = useState('')
   const [genre, setGenre] = useState('')
   const [read, setRead] = useState('')
+  const [authorFilter, setAuthorFilter] = useState('')
   const [sort, setSort] = useState('createdAt')
   const [order, setOrder] = useState('asc')
+  const [page, setPage] = useState(1)
 
   const [stats, setStats] = useState(null)
   const [statsError, setStatsError] = useState('')
@@ -71,13 +76,21 @@ function App() {
       setError(null)
 
       try {
-        const params = { q: search, genre, read, sort, order }
+        const params = { q: search, genre, read, author: authorFilter, sort, order, limit: PAGE_SIZE, page }
 
         Object.keys(params).forEach((key) => {
           if (params[key] === '') delete params[key]
         })
 
         const data = await getBooks(params, controller.signal)
+
+        // A change made elsewhere (e.g. marking the last book of a filtered page as read)
+        // can empty the current page: step back instead of showing nothing.
+        if (data.books.length === 0 && page > 1) {
+          setPage(page - 1)
+          return
+        }
+
         setBooks(data.books)
         setTotal(data.total)
       } catch (err) {
@@ -89,7 +102,13 @@ function App() {
 
     loadBooks()
     return () => controller.abort()
-  }, [search, genre, read, sort, order, refreshKey])
+  }, [search, genre, read, authorFilter, sort, order, page, refreshKey])
+
+  // Any new filter or sort starts again from the first page
+  function changeFilter(setter, value) {
+    setter(value)
+    setPage(1)
+  }
 
   function clearForm() {
     setForm(emptyForm)
@@ -153,7 +172,13 @@ function App() {
     try {
       await deleteBook(id)
       if (editingId === id) clearForm()
-      refresh()
+
+      // Deleting the last book of a page must not leave us on an empty page
+      if (books.length === 1 && page > 1) {
+        setPage(page - 1)
+      } else {
+        refresh()
+      }
     } catch (err) {
       setError(err)
     }
@@ -193,10 +218,10 @@ function App() {
             type="text"
             placeholder="Search by title"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeFilter(setSearch, e.target.value)}
           />
 
-          <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+          <select value={genre} onChange={(e) => changeFilter(setGenre, e.target.value)}>
             <option value="">All Genres</option>
             <option value="fiction">Fiction</option>
             <option value="non-fiction">Non-fiction</option>
@@ -206,20 +231,29 @@ function App() {
             <option value="other">Other</option>
           </select>
 
-          <select value={read} onChange={(e) => setRead(e.target.value)}>
+          <select value={authorFilter} onChange={(e) => changeFilter(setAuthorFilter, e.target.value)}>
+            <option value="">All Authors</option>
+            {authors.map((author) => (
+              <option key={author.id} value={author.id}>
+                {author.name}
+              </option>
+            ))}
+          </select>
+
+          <select value={read} onChange={(e) => changeFilter(setRead, e.target.value)}>
             <option value="">All Books</option>
             <option value="true">Read</option>
             <option value="false">Unread</option>
           </select>
 
-          <select value={sort} onChange={(e) => setSort(e.target.value)}>
+          <select value={sort} onChange={(e) => changeFilter(setSort, e.target.value)}>
             <option value="createdAt">Default</option>
             <option value="title">Title</option>
             <option value="year">Year</option>
             <option value="rating">Rating</option>
           </select>
 
-          <select value={order} onChange={(e) => setOrder(e.target.value)}>
+          <select value={order} onChange={(e) => changeFilter(setOrder, e.target.value)}>
             <option value="asc">Ascending</option>
             <option value="desc">Descending</option>
           </select>
@@ -230,7 +264,7 @@ function App() {
 
         {!loading && !error && books.length === 0 && <p>No books found.</p>}
 
-        {!loading && !error && (
+        {!loading && !error && books.length > 0 && (
           <div className="books-list">
             {books.map((book) => (
               <BookItem
@@ -244,6 +278,8 @@ function App() {
             ))}
           </div>
         )}
+
+        <Pagination page={page} total={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </section>
     </main>
   )
