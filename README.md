@@ -370,3 +370,44 @@ Run inside the container with `docker compose exec mongo mongosh readinglist --e
 - **`db.books.findOne()`**: the author is stored as a plain `ObjectId` **reference** (`author`), not as a copy of the author. The tags are stored inside the book document (embedded array). `__v` and `_id` exist in the database; the `toJSON` transform hides them in API answers.
 - **`db.authors.findOne()`**: an ordinary document with `name`, `born` and the timestamps maintained by Mongoose.
 - **`db.books.getIndexes()`**: besides the default `_id_` index, `title_1_author_1` is the **unique** index on `{ title, author }`. Its **collation** (`locale: 'en'`, `strength: 2`) makes the comparison of titles case-insensitive, which is why `the lord of the rings` was rejected as a duplicate of `The Lord of the Rings`.
+
+## 5. Reasoning Questions
+
+**1. Persistence.** *Experiment (8 books before each step, no seeding in between):*
+
+| Step | Books afterwards |
+| --- | --- |
+| restart only the Node server | 8 |
+| `docker compose down` then `docker compose up -d` | 8 |
+| `docker compose down -v` then `docker compose up -d` | **0** |
+
+The data lives in MongoDB, not in Node, so restarting the server changes nothing. `down` removes the container but not the **named volume** `mongo-data` that `compose.yaml` mounts at `/data/db`, so the new container finds the old files. `down -v` also deletes the volume, which is why the database came back empty.
+
+**2. `unique`.** *Experiment:* I created the same book twice with `Book.create`. The second call failed with a **`MongoServerError`, code `11000`** (`keyPattern: {"title":1,"author":1}`), not with a Mongoose `ValidationError`. `unique` is not a validator: it is an instruction to build a unique **index** in MongoDB, so only the database can detect the duplicate (and only at write time). In `sendDbError` I check `err.code === 11000` and answer `409`, so the conflict comes from the index and not from a search before the insert.
+
+**3. Update validators.** *Experiment:* with `findByIdAndUpdate(id, { year: 2999 })` and **no options** the update was **accepted** and the book was saved with year 2999. With `{ runValidators: true }` the same call failed with `ValidationError: Year cannot be in the future.`. Update queries skip validators unless asked, and even with them they cannot use `this` (the whole document), so a rule such as "a rating needs `read: true`" would not work. Find, change, `save()` loads the whole document and always validates it as a whole, which is why `PATCH` and `PUT` use it.
+
+**4. Not found vs invalid.** A *malformed* id (`not-an-id`) cannot be converted to an ObjectId at all: Mongoose would throw a `CastError`, and my code checks `isObjectIdOrHexString` first and answers **`400`**. A *well-formed* id that matches nothing is a perfectly valid question with an empty answer: `findById` returns `null` and the API answers **`404`**.
+
+**5. Embedding vs referencing.** Tags are embedded because they only exist as a part of one book, are always read together with it, are limited to five short strings and need no identity of their own. An author is referenced because many books share it, it has its own resource and routes, and changing the name once must change it everywhere. I would choose differently if tags became shared objects with their own page, rename or counts (then tags would be referenced), or if the author should be frozen on a book as it was when the book was added (then I would embed a snapshot).
+
+**6. Integrity and `populate`.** *Experiment:* I created an author and a book, deleted the author directly in the database (bypassing the check of the API) and requested the book: the answer was `200` with `"author": null`. The book now points to nothing, which is why the `409` check in the delete route is needed. For a list of ten books `populate` sends **two** queries, not eleven: `books.find(...)` and then one `authors.find({ _id: { $in: [ids...] } })` for all the authors of that page (I saw both with `mongoose.set("debug", ...)`).
+
+**7. Secrets and configuration.** The connection string is in `server/.env` (**not committed**, listed in `.gitignore`), in `server/.env.example` (**committed**, placeholders only) and as the local default in `server.js` (no password). `compose.yaml` publishes only the port. A classmate or a hosted database changes it by copying `.env.example` to `.env` and editing `MONGODB_URI`; no code has to change.
+
+## 6. Self-Study Notes
+
+- **Case-insensitive uniqueness.** I used a **unique compound index with a collation**: `bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: "en", strength: 2 } })`. Strength 2 ignores case (and not accents), so `Dune` and `dune` collide. I tested it through the API (request 12 above is a `409` for a different case).
+- **Statistics with an aggregation.** `GET /api/stats` uses one `$facet` with two `$group` stages (totals and `$avg` of the rating, and a count per genre). `$avg` ignores `null`, so it is `null` when nothing is rated, and the database does the counting instead of Node loading every book.
+- **`isValidObjectId` vs `isObjectIdOrHexString`.** In Mongoose 9.13 (tested): both accept a 24-character hex string and an `ObjectId`; they differ for a **12-byte Buffer**, which `isValidObjectId` accepts and `isObjectIdOrHexString` rejects. I use the stricter `isObjectIdOrHexString`.
+- **Query logging.** `mongoose.set("debug", fn)` prints every query. It showed that `populate` runs one extra `authors.find` with `$in` for the whole page.
+- **`lean()`.** A lean query returns plain objects without `toJSON`, so the response would contain `_id` and `__v` and no `id` (checked: the keys of a lean result start with `_id` and end with `__v`). I do not use `lean()` for API answers for that reason.
+- **MongoDB logs.** `docker compose logs mongo` (add `--tail 20` or `-f`) shows MongoDB's structured JSON log, e.g. each connection that opens and closes.
+
+## 7. Challenges
+
+- Understanding that `unique` is an index and not a validator, and that the duplicate error has a different shape (`MongoServerError`, code `11000`) from validation errors.
+- Making the `rating` rule work for `PATCH`: the validator needs the whole document (`this.read`), so the routes use find, change, `save()`.
+- The client could not read `X-Total-Count` until the server exposed it through CORS (`Access-Control-Expose-Headers`).
+- After deleting the last book of the last page the client showed an empty page; it now steps back one page.
+- Keeping the author list, the book list and the statistics in sync after every change without updating the screen before the server confirms.
