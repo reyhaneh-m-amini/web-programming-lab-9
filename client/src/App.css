@@ -84,3 +84,32 @@ header p {
   border-radius: 4px;
   font-size: 12px;
 }
+
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0 25px;
+}
+
+.filters input,
+.filters select {
+  padding: 10px 12px;
+  border: 1px solid #e6deed;
+  border-radius: 5px;
+  background: #fff;
+  color: #5c4673;
+  font-size: 13px;
+  outline: none;
+}
+
+.filters input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.filters select:focus,
+.filters input:focus {
+  border-color: #a58abf;
+}
