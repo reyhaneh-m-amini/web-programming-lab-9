@@ -15,8 +15,8 @@ app.use(express.json());
 
 // ---------- helpers ----------
 
-// A malformed id is a 400. isObjectIdOrHexString only accepts real 24-char hex ids
-// (isValidObjectId also accepts any 12-character string).
+// A malformed id is a 400. isObjectIdOrHexString only accepts a real ObjectId or a
+// 24-character hex string (isValidObjectId is looser, e.g. it also accepts a 12-byte Buffer).
 const isValidId = (id) => mongoose.isObjectIdOrHexString(id);
 
 // The one place where database errors become HTTP answers.
