@@ -3,6 +3,8 @@ import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
+import { requestLogger } from "./middleware/logger.js";
+import { validateId, isValidId } from "./middleware/validateId.js";
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -10,14 +12,11 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readin
 
 const app = express();
 
+app.use(requestLogger);
 app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ["Location", "X-Total-Count"] }));
 app.use(express.json());
 
 // ---------- helpers ----------
-
-// A malformed id is a 400. isObjectIdOrHexString only accepts a real ObjectId or a
-// 24-character hex string (isValidObjectId is looser, e.g. it also accepts a 12-byte Buffer).
-const isValidId = (id) => mongoose.isObjectIdOrHexString(id);
 
 // The one place where database errors become HTTP answers.
 // Returns true when it answered, false when the error is not ours to translate.
@@ -65,8 +64,7 @@ app.get("/api/authors", route(async (req, res) => {
   res.json(await Author.find().sort({ name: 1 }));
 }));
 
-app.get("/api/authors/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid author id." });
+app.get("/api/authors/:id", validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) return res.status(404).json({ error: "Author not found." });
   res.json(author);
@@ -78,8 +76,7 @@ app.post("/api/authors", route(async (req, res) => {
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 }));
 
-app.patch("/api/authors/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid author id." });
+app.patch("/api/authors/:id", validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) return res.status(404).json({ error: "Author not found." });
   author.set(pick(req.body, AUTHOR_FIELDS));
@@ -87,8 +84,7 @@ app.patch("/api/authors/:id", route(async (req, res) => {
   res.json(author);
 }));
 
-app.delete("/api/authors/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid author id." });
+app.delete("/api/authors/:id", validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) return res.status(404).json({ error: "Author not found." });
   // MongoDB has no foreign keys: protect the relationship in our own code.
@@ -157,8 +153,7 @@ app.get("/api/books", route(async (req, res) => {
   res.set("X-Total-Count", String(total)).json(books);
 }));
 
-app.get("/api/books/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+app.get("/api/books/:id", validateId, route(async (req, res) => {
   const book = await Book.findById(req.params.id).populate("author");
   if (!book) return res.status(404).json({ error: "Book not found." });
   res.json(book);
@@ -185,8 +180,7 @@ app.post("/api/books", route(async (req, res) => {
 }));
 
 // PUT replaces the book: the body must be complete, omitted optional fields go back to defaults
-app.put("/api/books/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+app.put("/api/books/:id", validateId, route(async (req, res) => {
   const book = await Book.findById(req.params.id);
   if (!book) return res.status(404).json({ error: "Book not found." });
 
@@ -210,8 +204,7 @@ app.put("/api/books/:id", route(async (req, res) => {
 
 // PATCH changes only the fields that were sent. find -> change -> save() so that
 // Mongoose validates the book as a whole.
-app.patch("/api/books/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+app.patch("/api/books/:id", validateId, route(async (req, res) => {
   const book = await Book.findById(req.params.id);
   if (!book) return res.status(404).json({ error: "Book not found." });
 
@@ -224,8 +217,7 @@ app.patch("/api/books/:id", route(async (req, res) => {
   res.json(book);
 }));
 
-app.delete("/api/books/:id", route(async (req, res) => {
-  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid book id." });
+app.delete("/api/books/:id", validateId, route(async (req, res) => {
   const book = await Book.findByIdAndDelete(req.params.id);
   if (!book) return res.status(404).json({ error: "Book not found." });
   res.status(204).send();
