@@ -22,9 +22,9 @@ async function request(url, options = {}) {
   return data;
 }
 
-export function getBooks(params = {}) {
+export function getBooks(params = {}, signal) {
   const query = new URLSearchParams(params);
-  return request(`/api/books?${query.toString()}`);
+  return request(`/api/books?${query.toString()}`, { signal });
 }
 
 export function getBook(id) {
