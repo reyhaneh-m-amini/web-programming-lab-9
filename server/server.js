@@ -91,7 +91,41 @@ app.post("/api/auth/register", route(async (req, res) => {
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   const user = await User.create({ email, passwordHash });
 
-  res.status(201).location(`/api/me`).json(user);
+  res.status(201).json(user);
+}));
+
+// A real hash to compare against when the email is unknown, so that "unknown email" and
+// "wrong password" take about the same time (otherwise the missing bcrypt call would leak it).
+const DUMMY_HASH = await bcrypt.hash("dummy-password-for-timing", BCRYPT_COST);
+
+function invalidCredentials(res) {
+  return res
+    .status(401)
+    .set("WWW-Authenticate", "Bearer")
+    .json({ error: "Invalid email or password." });
+}
+
+app.post("/api/auth/login", route(async (req, res) => {
+  const { email, password } = req.body ?? {};
+  if (typeof email !== "string" || typeof password !== "string") {
+    return res.status(400).json({ error: "email and password must be strings." });
+  }
+
+  // passwordHash is excluded from queries by default, so it is requested explicitly here
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select("+passwordHash");
+
+  // Always run one bcrypt comparison, whether or not the user exists
+  const tooLong = Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES;
+  const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
+  if (!user || tooLong || !matches) return invalidCredentials(res);
+
+  // The payload holds the id (sub) and the role, nothing else
+  const token = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: process.env.JWT_EXPIRES_IN || "1h",
+  });
+
+  res.json({ token, user });
 }));
 
 // ---------- authors ----------
