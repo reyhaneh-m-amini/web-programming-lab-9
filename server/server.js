@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import User from "./models/User.js";
 import Book, { GENRES } from "./models/Book.js";
+import { requireAuth, requireRole } from "./middleware/auth.js";
 import { requestLogger } from "./middleware/logger.js";
 import { validateId, isValidId } from "./middleware/validateId.js";
 
