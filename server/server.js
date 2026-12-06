@@ -1,5 +1,7 @@
 import express from "express";
 import cors from "cors";
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import User from "./models/User.js";
@@ -38,7 +40,9 @@ function sendDbError(err, res) {
     const message =
       field === "name"
         ? "An author with this name already exists."
-        : "A book with this title and author already exists.";
+        : field === "email"
+          ? "An account with this email already exists."
+          : "A book with this title and author already exists.";
     res.status(409).json({ error: message });
     return true;
   }
@@ -56,6 +60,39 @@ const route = (handler) => async (req, res, next) => {
 
 const pick = (body, fields) =>
   Object.fromEntries(fields.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]]));
+
+// ---------- authentication (public routes) ----------
+
+const BCRYPT_COST = 12;
+// bcrypt only looks at the first 72 BYTES of a password; longer ones are refused so that
+// two different long passwords can never be silently treated as the same one.
+const MAX_PASSWORD_BYTES = 72;
+const MIN_PASSWORD_LENGTH = 8;
+
+function checkPassword(password) {
+  if (typeof password !== "string") return "password must be a string.";
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `password must have at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  if (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES) {
+    return `password must be at most ${MAX_PASSWORD_BYTES} bytes.`;
+  }
+  return null;
+}
+
+app.post("/api/auth/register", route(async (req, res) => {
+  const { email, password } = req.body ?? {};
+  if (typeof email !== "string") return res.status(400).json({ error: "email must be a string." });
+  const passwordError = checkPassword(password);
+  if (passwordError) return res.status(400).json({ error: passwordError });
+
+  // Only email and the hash are used: a "role" (or any other field) in the body is ignored,
+  // so every registration creates a normal user.
+  const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+  const user = await User.create({ email, passwordHash });
+
+  res.status(201).location(`/api/me`).json(user);
+}));
 
 // ---------- authors ----------
 
@@ -283,7 +320,7 @@ function checkJwtSecret() {
   if (!secret || secret.length < 32) {
     console.error(
       "JWT_SECRET is missing or shorter than 32 characters. " +
-        'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
+        'Generate one with: node -e "import(\'crypto\').then(c => console.log(c.randomBytes(48).toString(\'hex\')))"'
     );
     process.exit(1);
   }
