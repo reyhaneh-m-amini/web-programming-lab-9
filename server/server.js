@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
+import User from "./models/User.js";
 import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/logger.js";
 import { validateId, isValidId } from "./middleware/validateId.js";
@@ -276,11 +277,26 @@ app.use((err, req, res, next) => {
 
 // ---------- start ----------
 
+// The secret signs every token: refuse to run with a missing or weak one.
+function checkJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    console.error(
+      "JWT_SECRET is missing or shorter than 32 characters. " +
+        'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
+    );
+    process.exit(1);
+  }
+}
+
 async function start() {
+  checkJwtSecret();
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     // Make sure the indexes (unique rules) exist before accepting requests
-    await Promise.all([Author.init(), Book.init()]);
+    // syncIndexes also drops the old unique index of Assignment 10 ({ title, author })
+    // that would wrongly stop two users from owning the same book.
+    await Promise.all([Author.init(), Book.syncIndexes(), User.init()]);
   } catch (err) {
     console.error(`Could not connect to MongoDB at ${MONGODB_URI}: ${err.message}`);
     process.exit(1);
