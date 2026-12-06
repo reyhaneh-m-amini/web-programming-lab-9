@@ -129,6 +129,18 @@ app.post("/api/auth/login", route(async (req, res) => {
   res.json({ token, user });
 }));
 
+// ---------- everything below needs a signed-in user ----------
+// requireAuth is attached to path PREFIXES, so a route added later under one of them is
+// protected automatically. Public routes (register, login) are registered above this point.
+app.use("/api/me", requireAuth);
+app.use("/api/books", requireAuth);
+app.use("/api/stats", requireAuth);
+app.use("/api/authors", requireAuth);
+
+app.get("/api/me", (req, res) => {
+  res.json(req.user);
+});
+
 // ---------- authors ----------
 
 const AUTHOR_FIELDS = ["name", "born"];
@@ -149,7 +161,7 @@ app.post("/api/authors", route(async (req, res) => {
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 }));
 
-app.patch("/api/authors/:id", validateId, route(async (req, res) => {
+app.patch("/api/authors/:id", requireRole("admin"), validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) return res.status(404).json({ error: "Author not found." });
   author.set(pick(req.body, AUTHOR_FIELDS));
@@ -157,7 +169,7 @@ app.patch("/api/authors/:id", validateId, route(async (req, res) => {
   res.json(author);
 }));
 
-app.delete("/api/authors/:id", validateId, route(async (req, res) => {
+app.delete("/api/authors/:id", requireRole("admin"), validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) return res.status(404).json({ error: "Author not found." });
   // MongoDB has no foreign keys: protect the relationship in our own code.
@@ -209,7 +221,9 @@ function parseBookQuery(query) {
 app.get("/api/books", route(async (req, res) => {
   const parsed = parseBookQuery(req.query);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
-  const { filter, sort, order, limit, page } = parsed;
+  const { sort, order, limit, page } = parsed;
+  // Every book query includes the owner
+  const filter = { ...parsed.filter, owner: req.user._id };
 
   const query = Book.find(filter)
     // _id as a tie-breaker keeps the pages stable
@@ -227,7 +241,8 @@ app.get("/api/books", route(async (req, res) => {
 }));
 
 app.get("/api/books/:id", validateId, route(async (req, res) => {
-  const book = await Book.findById(req.params.id).populate("author");
+  // A book of another user is "not found" exactly like a book that does not exist
+  const book = await Book.findOne({ _id: req.params.id, owner: req.user._id }).populate("author");
   if (!book) return res.status(404).json({ error: "Book not found." });
   res.json(book);
 }));
@@ -246,7 +261,8 @@ app.post("/api/books", route(async (req, res) => {
   const authorError = await checkAuthor(req.body?.author);
   if (authorError) return res.status(400).json({ error: authorError });
 
-  const book = new Book(pick(req.body, BOOK_FIELDS));
+  // owner comes from the token, never from the body (pick() ignores it)
+  const book = new Book({ ...pick(req.body, BOOK_FIELDS), owner: req.user._id });
   await book.save();
   await book.populate("author");
   res.status(201).location(`/api/books/${book.id}`).json(book);
@@ -254,7 +270,7 @@ app.post("/api/books", route(async (req, res) => {
 
 // PUT replaces the book: the body must be complete, omitted optional fields go back to defaults
 app.put("/api/books/:id", validateId, route(async (req, res) => {
-  const book = await Book.findById(req.params.id);
+  const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
   if (!book) return res.status(404).json({ error: "Book not found." });
 
   const authorError = await checkAuthor(req.body?.author);
@@ -278,7 +294,7 @@ app.put("/api/books/:id", validateId, route(async (req, res) => {
 // PATCH changes only the fields that were sent. find -> change -> save() so that
 // Mongoose validates the book as a whole.
 app.patch("/api/books/:id", validateId, route(async (req, res) => {
-  const book = await Book.findById(req.params.id);
+  const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
   if (!book) return res.status(404).json({ error: "Book not found." });
 
   const authorError = await checkAuthor(req.body?.author);
@@ -291,7 +307,7 @@ app.patch("/api/books/:id", validateId, route(async (req, res) => {
 }));
 
 app.delete("/api/books/:id", validateId, route(async (req, res) => {
-  const book = await Book.findByIdAndDelete(req.params.id);
+  const book = await Book.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
   if (!book) return res.status(404).json({ error: "Book not found." });
   res.status(204).send();
 }));
@@ -299,6 +315,8 @@ app.delete("/api/books/:id", validateId, route(async (req, res) => {
 // Statistics are computed by the database on every request, nothing is stored.
 app.get("/api/stats", route(async (req, res) => {
   const [result] = await Book.aggregate([
+    // Only the caller's own books are counted
+    { $match: { owner: req.user._id } },
     {
       $facet: {
         totals: [
