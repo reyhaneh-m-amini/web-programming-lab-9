@@ -119,13 +119,15 @@ app.get("/api/stats", async (req, res) => {
 
 // Add a new book
 app.post("/api/books", async (req, res) => {
+    const body = req.body || {};
+
     const data = {
-        title: req.body.title,
-        author: req.body.author,
-        year: req.body.year,
-        genre: req.body.genre,
-        read: req.body.read ?? false,
-        rating: req.body.rating ?? null
+        title: body.title,
+        author: body.author,
+        year: body.year,
+        genre: body.genre,
+        read: body.read ?? false,
+        rating: body.rating ?? null
     };
 
     const result = validateBook(data);
@@ -165,13 +167,15 @@ app.put("/api/books/:id", async (req, res) => {
         });
     }
 
+    const body = req.body || {};
+
     const data = {
-        title: req.body.title,
-        author: req.body.author,
-        year: req.body.year,
-        genre: req.body.genre,
-        read: req.body.read,
-        rating: req.body.rating
+        title: body.title,
+        author: body.author,
+        year: body.year,
+        genre: body.genre,
+        read: body.read,
+        rating: body.rating
     };
 
     const result = validateBook(data);
@@ -235,9 +239,11 @@ app.patch("/api/books/:id", async (req, res) => {
 
     const changes = {};
 
+    const body = req.body || {};
+
     allowedFields.forEach((field) => {
-        if (req.body[field] !== undefined) {
-            changes[field] = req.body[field];
+        if (body[field] !== undefined) {
+            changes[field] = body[field];
         }
     });
 
@@ -291,6 +297,38 @@ app.delete("/api/books/:id", async (req, res) => {
     }
 
     res.status(204).send();
+});
+
+// Test route for the error handler
+app.get("/api/crash", async (req, res) => {
+    throw new Error("Test server error.");
+});
+
+// API 404 handler
+app.use("/api", (req, res) => {
+    res.status(404).json({
+        error: "Not found"
+    });
+});
+
+// Handle invalid JSON
+app.use((err, req, res, next) => {
+    if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+        return res.status(400).json({
+            error: "Invalid JSON."
+        });
+    }
+
+    next(err);
+});
+
+// General error handler
+app.use((err, req, res, next) => {
+    console.error(err);
+
+    res.status(500).json({
+        error: "Something went wrong"
+    });
 });
 
 app.listen(PORT, () => {
