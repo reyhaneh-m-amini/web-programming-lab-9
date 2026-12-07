@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getBooks, getStats, addBook, replaceBook, updateBook, deleteBook } from '../api/books'
 import { getAuthors } from '../api/authors'
+import { useAuth } from '../AuthContext'
 import StatsPanel from '../components/StatsPanel'
 import BookForm from '../components/BookForm'
 import { emptyForm, bookToForm, formToBook } from '../bookFormHelpers'
@@ -13,6 +14,7 @@ import '../App.css'
 const PAGE_SIZE = 5
 
 function BooksPage() {
+  const { user, logout } = useAuth()
   const [books, setBooks] = useState([])
   const [total, setTotal] = useState(0)
   const [authors, setAuthors] = useState([])
@@ -187,6 +189,14 @@ function BooksPage() {
   return (
     <main className="app">
       <header>
+        <div className="user-bar">
+          <p>
+            Signed in as <strong>{user.email}</strong> ({user.role})
+          </p>
+          <button type="button" onClick={logout}>
+            Log out
+          </button>
+        </div>
         <h1>My Reading List</h1>
         <p>Keep track of the books you read and want to read.</p>
       </header>
