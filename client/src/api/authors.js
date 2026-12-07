@@ -16,3 +16,10 @@ export function deleteAuthor(id) {
     method: "DELETE"
   });
 }
+
+export function updateAuthor(id, changes) {
+  return request(`/api/authors/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(changes)
+  })
+}

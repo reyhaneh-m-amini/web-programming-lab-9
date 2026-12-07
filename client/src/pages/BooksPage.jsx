@@ -203,7 +203,7 @@ function BooksPage() {
 
       <StatsPanel stats={stats} error={statsError} />
 
-      <AuthorPanel authors={authors} onChanged={refresh} />
+      <AuthorPanel authors={authors} isAdmin={user.role === 'admin'} onChanged={refresh} />
 
       <section className="add-book-section">
         <h2>{editingId === null ? 'Add a New Book' : 'Edit Book'}</h2>

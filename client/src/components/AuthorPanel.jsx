@@ -1,12 +1,16 @@
 import { useState } from 'react'
-import { addAuthor, deleteAuthor } from '../api/authors'
+import { addAuthor, deleteAuthor, updateAuthor } from '../api/authors'
 import ErrorMessage from './ErrorMessage'
 
-function AuthorPanel({ authors, onChanged }) {
+// Only an administrator is shown the rename and delete buttons. This mirrors the server's
+// rule: a request sent anyway is answered with 403 and its message is displayed.
+function AuthorPanel({ authors, isAdmin, onChanged }) {
   const [name, setName] = useState('')
   const [born, setBorn] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
+  const [editingId, setEditingId] = useState(null)
+  const [editName, setEditName] = useState('')
 
   async function handleAdd(e) {
     e.preventDefault()
@@ -34,6 +38,19 @@ function AuthorPanel({ authors, onChanged }) {
       onChanged()
     } catch (err) {
       // e.g. the server's 409: the author still has books
+      setError(err)
+    }
+  }
+
+  async function handleRename(e) {
+    e.preventDefault()
+    setError(null)
+
+    try {
+      await updateAuthor(editingId, { name: editName })
+      setEditingId(null)
+      onChanged()
+    } catch (err) {
       setError(err)
     }
   }
@@ -71,13 +88,44 @@ function AuthorPanel({ authors, onChanged }) {
       <ul className="author-list">
         {authors.map((author) => (
           <li key={author.id}>
-            <span>
-              {author.name}
-              {author.born && <small> (born {author.born})</small>}
-            </span>
-            <button type="button" onClick={() => handleDelete(author)}>
-              Delete
-            </button>
+            {editingId === author.id ? (
+              <form className="author-form" onSubmit={handleRename}>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  required
+                  maxLength="100"
+                />
+                <button type="submit">Save</button>
+                <button type="button" onClick={() => setEditingId(null)}>
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <>
+                <span>
+                  {author.name}
+                  {author.born && <small> (born {author.born})</small>}
+                </span>
+                {isAdmin && (
+                  <span className="author-actions">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(author.id)
+                        setEditName(author.name)
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button type="button" onClick={() => handleDelete(author)}>
+                      Delete
+                    </button>
+                  </span>
+                )}
+              </>
+            )}
           </li>
         ))}
       </ul>

@@ -348,3 +348,4 @@ header p {
   justify-content: space-between;
   gap: 1rem;
 }
+.author-actions { display: flex; gap: 0.5rem; }
