@@ -457,4 +457,4 @@ I did **not** capture the browser's Network tab; this is a written description b
 - Keeping `404` for other users' books by putting the owner into every query, including the statistics aggregation (`$match` as the first stage).
 - Avoiding the login timing leak with a dummy hash, and thinking about passwords longer than 72 bytes.
 - In the client, the first request after a page reload must already carry the token, and a `401` coming from the login request itself must not trigger the "session expired" logout (login and register are sent with `skipAuth`).
-- I could not test the client in an automated browser here, so the client was checked with the build and lint and by reading the API behaviour with curl.
+- The client was checked with `npm run lint`, `npm run build` and a headless Firefox screenshot of the login page (it renders). I did not click through the logged-in screens in a browser, so the login redirect, the expiry message and the admin-only buttons were verified by reading the code and by testing the API behind them with curl.
